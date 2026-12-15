@@ -1,0 +1,45 @@
+name: Build Yaqin Library APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project source uploaded from phone
+        run: |
+          test -f yaqin-source.zip
+          unzip -o yaqin-source.zip -d .
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate Android platform files
+        run: |
+          if [ ! -d android ]; then flutter create --platforms=android .; fi
+      - run: flutter pub get
+      - name: Build release APK
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="${{ secrets.SUPABASE_URL }}" \
+            --dart-define=SUPABASE_ANON_KEY="${{ secrets.SUPABASE_ANON_KEY }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yaqin-library-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
+      - name: Deploy account creation function (optional)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          if [ -n "$SUPABASE_ACCESS_TOKEN" ] && [ -n "$SUPABASE_PROJECT_REF" ]; then
+            npx --yes supabase@latest functions deploy create-user \
+              --project-ref "$SUPABASE_PROJECT_REF" \
+              --token "$SUPABASE_ACCESS_TOKEN"
+          else
+            echo "Supabase function deploy skipped; add SUPABASE_ACCESS_TOKEN and SUPABASE_PROJECT_REF to enable it."
+          fi
